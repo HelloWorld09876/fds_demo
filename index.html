@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Reorder Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: controls on top, store KPIs beside a chart, chain-wide comparison under it, weekly table last. */
+:root {
+  --bg: #F4F6F7;
+  --surface: #FFFFFF;
+  --ink: #14202B;
+  --muted: #55626F;
+  --line: #D8DEE2;
+  --teal: #0B6F78;
+  --teal-soft: #D6EEF0;
+  --amber: #B25E00;
+  --amber-soft: #F8E3C6;
+  --bad: #B3261E;
+  --good: #1E7A45;
+  --grid: #E6EAED;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1820; --surface: #16222C; --ink: #E7ECEF; --muted: #A2AEB8; --line: #2B3A47;
+    --teal: #4FC3CE; --teal-soft: #17414A; --amber: #F0A04B; --amber-soft: #4A3417;
+    --bad: #FF8A80; --good: #6FD39A; --grid: #22313D; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1820; --surface: #16222C; --ink: #E7ECEF; --muted: #A2AEB8; --line: #2B3A47;
+  --teal: #4FC3CE; --teal-soft: #17414A; --amber: #F0A04B; --amber-soft: #4A3417;
+  --bad: #FF8A80; --good: #6FD39A; --grid: #22313D; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.45; }
+body { padding: 24px 20px 56px; }
+main { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 26px; line-height: 1.15; margin: 0 0 6px; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; letter-spacing: .02em; color: var(--muted); text-transform: none; }
+p { margin: 0; }
+.sub { color: var(--muted); max-width: 70ch; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px 24px; align-items: start; }
+.ctl label, .ctl .lbl { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input[type="number"] { width: 96px; font: inherit; font-family: var(--font-mono); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+button, .seg label { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); cursor: pointer; }
+button:hover, .seg label:hover { border-color: var(--teal); }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.seg { display: inline-flex; gap: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { border-radius: 0; margin-left: -1px; margin-bottom: 0; color: var(--ink); font-weight: 500; }
+.seg label:first-of-type { border-radius: 8px 0 0 8px; margin-left: 0; }
+.seg label:last-of-type { border-radius: 0 8px 8px 0; }
+.seg input:checked + label { background: var(--teal); border-color: var(--teal); color: #fff; z-index: 1; position: relative; }
+:root[data-theme="dark"] .seg input:checked + label { color: #06242A; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg input:checked + label { color: #06242A; } }
+.seg input:focus-visible + label { outline: 3px solid var(--teal); outline-offset: 2px; }
+input[type="range"] { width: 100%; accent-color: var(--teal); }
+.hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.top { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+@media (max-width: 860px) { .top { grid-template-columns: minmax(0, 1fr); } }
+.kpis { display: flex; flex-direction: column; gap: 12px; }
+.kpi { display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.kpi:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.kpi .name { font-size: 13px; font-weight: 600; color: var(--muted); }
+.kpi .vals { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.kpi .v { font-family: var(--font-mono); font-size: 30px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--teal); }
+.kpi .v.base { font-size: 20px; color: var(--muted); }
+.kpi .cap { font-size: 12px; color: var(--muted); }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--teal-soft); color: var(--teal); }
+.tag.warm { background: var(--amber-soft); color: var(--amber); }
+.chartwrap { position: relative; }
+#chart { width: 100%; display: block; }
+#chart text { font-family: var(--font-body); fill: var(--muted); font-size: 12px; }
+#chart .tick { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.14); min-width: 170px; display: none; z-index: 5; }
+.tip b { display: block; margin-bottom: 4px; }
+.tip div { display: flex; justify-content: space-between; gap: 14px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.cmp h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+.pair { display: flex; gap: 20px; align-items: baseline; }
+.pair .a { font-family: var(--font-mono); font-size: 26px; font-weight: 500; color: var(--teal); font-variant-numeric: tabular-nums; }
+.pair .b { font-family: var(--font-mono); font-size: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pair small { display: block; font-family: var(--font-body); font-size: 12px; color: var(--muted); }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 620px; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+th:last-child, td:last-child { text-align: left; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+td { font-family: var(--font-mono); }
+td:first-child, td:last-child { font-family: var(--font-body); }
+.short { color: var(--bad); font-weight: 600; }
+.ok { color: var(--good); }
+.foot { font-size: 13px; color: var(--muted); max-width: 90ch; }
+#loading { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Weekly Reorder Planner</h1>
+    <p class="sub">Pick a store and a service target. The page shows what the blended forecast would have told that store to order in each of the 13 test weeks (27 Apr to 20 Jul 2015), and how it would have done against actual sales.</p>
+  </header>
+
+  <section class="panel" aria-label="Controls">
+    <div class="controls">
+      <div class="ctl">
+        <label for="storeNo">Store number (1 to 1115)</label>
+        <div class="row">
+          <button type="button" id="prev" aria-label="Previous store">&larr;</button>
+          <input type="number" id="storeNo" min="1" max="1115" value="1">
+          <button type="button" id="next" aria-label="Next store">&rarr;</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" data-pick="any">Random</button>
+          <button type="button" data-pick="3">Erratic</button>
+          <button type="button" data-pick="2">Promo-sensitive</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <span class="lbl" id="lvlLbl">Service target</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lvlLbl">
+          <input type="radio" name="lvl" id="l90" value="90"><label for="l90">90%</label>
+          <input type="radio" name="lvl" id="l95" value="95" checked><label for="l95">95%</label>
+          <input type="radio" name="lvl" id="l98" value="98"><label for="l98">98%</label>
+          <input type="radio" name="lvl" id="lc" value="custom"><label for="lc">Custom</label>
+        </div>
+        <div id="customBox" style="margin-top:10px;display:none">
+          <label for="cm">Safety margin: <span id="cmv" style="font-family:var(--font-mono)">12%</span></label>
+          <input type="range" id="cm" min="0" max="30" step="0.5" value="12">
+        </div>
+        <p class="hint" id="marginHint"></p>
+      </div>
+      <div class="ctl">
+        <span class="lbl" id="modeLbl">Margin set by</span>
+        <div class="seg" role="radiogroup" aria-labelledby="modeLbl">
+          <input type="radio" name="mode" id="mg" value="global" checked><label for="mg">One margin</label>
+          <input type="radio" name="mode" id="ms" value="segment"><label for="ms">Per segment</label>
+        </div>
+        <p class="hint">Margins were learned on the validation weeks only. Per-segment gives the erratic stores a bigger cushion.</p>
+      </div>
+    </div>
+  </section>
+
+  <p id="loading">Loading store data&hellip;</p>
+
+  <div id="app" hidden>
+    <section class="top">
+      <div class="panel kpis" aria-live="polite">
+        <div>
+          <h2 id="storeTitle">Store</h2>
+          <p><span class="tag" id="segTag"></span> <span class="hint" id="segInfo"></span></p>
+        </div>
+        <div class="kpi"><span class="name">Service level</span><div class="vals"><span class="v" id="k_sv"></span><span class="v base" id="b_sv"></span></div><span class="cap">weeks with enough stock · last year +10%</span></div>
+        <div class="kpi"><span class="name">Lost sales</span><div class="vals"><span class="v" id="k_ls"></span><span class="v base" id="b_ls"></span></div><span class="cap">of sales, unmet · last year +10%</span></div>
+        <div class="kpi"><span class="name">Excess stock</span><div class="vals"><span class="v" id="k_ex"></span><span class="v base" id="b_ex"></span></div><span class="cap">of sales, left over · last year +10%</span></div>
+      </div>
+      <div class="panel">
+        <h2>Actual sales against recommended order, by week</h2>
+        <div class="chartwrap" id="cw">
+          <svg id="chart" role="img" aria-label="Weekly sales, forecast, recommended order and last-year-plus-10-percent order for the selected store"></svg>
+          <div class="tip" id="tip"></div>
+        </div>
+        <div class="legend">
+          <span><i style="border-color:var(--ink)"></i>Actual sales</span>
+          <span><i style="border-color:var(--teal);border-top-style:dotted"></i>Forecast (blend)</span>
+          <span><i style="border-color:var(--amber)"></i>Recommended order</span>
+          <span><i style="border-color:var(--muted);border-top-style:dashed"></i>Last year +10%</span>
+          <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--bad)"/></svg>Stockout week</span>
+        </div>
+        <p class="hint" id="story" style="margin-top:10px"></p>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:20px">
+      <h2>All 1,115 stores, same 13 weeks, same settings</h2>
+      <div class="compare">
+        <div class="cmp"><h3>Service level</h3><div class="pair"><div><span class="a" id="c_sv"></span><small>this policy</small></div><div><span class="b" id="cb_sv"></span><small>last year +10%</small></div></div></div>
+        <div class="cmp"><h3>Lost sales</h3><div class="pair"><div><span class="a" id="c_ls"></span><small>this policy</small></div><div><span class="b" id="cb_ls"></span><small>last year +10%</small></div></div></div>
+        <div class="cmp"><h3>Excess stock</h3><div class="pair"><div><span class="a" id="c_ex"></span><small>this policy</small></div><div><span class="b" id="cb_ex"></span><small>last year +10%</small></div></div></div>
+      </div>
+      <p class="hint" id="chainNote" style="margin-top:10px"></p>
+    </section>
+
+    <section class="panel" style="margin-top:20px">
+      <h2>Week by week</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Week of</th><th>Promo days</th><th>Actual sales</th><th>Forecast</th><th>Order</th><th>Outcome</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <p class="foot">Service level is the share of store-weeks where the order covered sales. Lost sales and excess stock are shares of total sales. Sales stand in for demand, each week is treated on its own with a one-week lead time, and no stock is carried over. The blend is XGBoost plus per-store ARIMAX. Christmas weeks are outside this test block. Figures for all stores match the report (Section 11).</p>
+</main>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  var MARG = {
+    g: { 90: 9.882078, 95: 13.538907, 98: 18.658524 },
+    s: {
+      90: { 0: 9.731353, 1: 9.366366, 2: 10.339449, 3: 12.098757 },
+      95: { 0: 13.527662, 1: 12.453801, 2: 14.070995, 3: 16.524764 },
+      98: { 0: 18.787194, 1: 16.826380, 2: 18.544982, 3: 22.670134 }
+    }
+  };
+  var SEG = {
+    0: { name: 'Steady', info: '513 stores, the lowest unexplained noise' },
+    1: { name: 'High volume', info: '263 stores, highest average weekly sales' },
+    2: { name: 'Promo-sensitive', info: '280 stores, promo days sell about 55% more' },
+    3: { name: 'Erratic', info: '56 stores, noise nearly three times a typical store' },
+    '-1': { name: 'Not segmented', info: 'too little history to cluster, uses the single margin' }
+  };
+  var state = { store: 1, lvl: '95', mode: 'global', custom: 12 };
+  var D, byStore = {}, weeks = [];
+  var $ = function (id) { return document.getElementById(id); };
+  var nf = new Intl.NumberFormat('en-US');
+  function fmt(n) { return nf.format(Math.round(n)); }
+  function pct(x, d) { return x.toFixed(d) + '%'; }
+  function shortDate(s) { var p = s.split('-'); var m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1] - 1]; return +p[2] + ' ' + m; }
+
+  function marginFor(rec) {
+    if (state.lvl === 'custom') return state.custom;
+    if (state.mode === 'segment' && rec.g >= 0) return MARG.s[state.lvl][rec.g];
+    return MARG.g[state.lvl];
+  }
+  function orderFor(rec, F) { return F * (1 + marginFor(rec) / 100); }
+
+  function kpi(rows) {
+    var n = 0, cov = 0, sales = 0, ex = 0, ls = 0;
+    rows.forEach(function (r) {
+      n++; sales += r.s; if (r.q >= r.s) cov++; else ls += r.s - r.q; if (r.q > r.s) ex += r.q - r.s;
+    });
+    return { n: n, sv: n ? cov / n * 100 : 0, ex: sales ? ex / sales * 100 : 0, ls: sales ? ls / sales * 100 : 0 };
+  }
+  function pack(rec, useBase) {
+    return rec.w.map(function (w) {
+      return { wk: w[0], s: w[1], f: w[2], ly: w[3], pd: w[4], q: useBase ? w[3] * 1.1 : orderFor(rec, w[2]) };
+    });
+  }
+
+  function niceStep(range, target) {
+    var raw = range / target, mag = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / mag;
+    return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10) * mag;
+  }
+
+  var geom = null;
+  function drawChart(rows, base) {
+    var svg = $('chart'), wrap = $('cw');
+    var W = Math.max(wrap.clientWidth, 280), H = W < 520 ? 300 : 360;
+    var m = { l: 52, r: 16, t: 14, b: 34 };
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('width', W); svg.setAttribute('height', H);
+    var vals = [];
+    rows.forEach(function (r) { vals.push(r.s, r.q, r.f); }); base.forEach(function (r) { vals.push(r.q); });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var step = niceStep((hi - lo) * 1.25 || hi, 5);
+    var y0 = Math.max(0, Math.floor((lo - (hi - lo) * 0.1) / step) * step), y1 = Math.ceil((hi + (hi - lo) * 0.05) / step) * step;
+    if (y1 <= y0) y1 = y0 + step;
+    var iw = W - m.l - m.r, ih = H - m.t - m.b;
+    var X = function (wk) { return m.l + (iw * wk) / (weeks.length - 1); };
+    var Y = function (v) { return m.t + ih - ((v - y0) / (y1 - y0)) * ih; };
+    var out = '';
+    for (var t = y0; t <= y1 + 1e-6; t += step) {
+      out += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--grid)"/>';
+      out += '<text class="tick" x="' + (m.l - 8) + '" y="' + (Y(t) + 4) + '" text-anchor="end">' + (t >= 1000 ? (t / 1000) + 'k' : t) + '</text>';
+    }
+    var skip = W < 520 ? 3 : 2;
+    weeks.forEach(function (d, i) {
+      if (i % skip === 0) out += '<text x="' + X(i) + '" y="' + (H - 10) + '" text-anchor="middle">' + shortDate(d) + '</text>';
+    });
+    function path(arr, key) {
+      return arr.map(function (r, i) { return (i ? 'L' : 'M') + X(r.wk).toFixed(1) + ' ' + Y(r[key]).toFixed(1); }).join('');
+    }
+    out += '<path d="' + path(base, 'q') + '" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>';
+    out += '<path d="' + path(rows, 'f') + '" fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-dasharray="1 5" stroke-linecap="round"/>';
+    out += '<path d="' + path(rows, 'q') + '" fill="none" stroke="var(--amber)" stroke-width="3"/>';
+    out += '<path d="' + path(rows, 's') + '" fill="none" stroke="var(--ink)" stroke-width="2.5"/>';
+    rows.forEach(function (r) {
+      var short = r.s > r.q;
+      out += '<circle cx="' + X(r.wk) + '" cy="' + Y(r.s) + '" r="' + (short ? 6 : 3.5) + '" fill="' + (short ? 'var(--bad)' : 'var(--ink)') + '"/>';
+    });
+    out += '<rect id="hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="transparent"/>';
+    out += '<line id="cur" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="var(--muted)" stroke-width="1" style="display:none"/>';
+    svg.innerHTML = out;
+    geom = { m: m, iw: iw, ih: ih, X: X, rows: rows, base: base, W: W, H: H };
+  }
+
+  function bindTip() {
+    var svg = $('chart'), tip = $('tip');
+    function show(ev) {
+      if (!geom) return;
+      var rect = svg.getBoundingClientRect(), x = ev.clientX - rect.left;
+      var i = Math.round(((x - geom.m.l) / geom.iw) * (weeks.length - 1));
+      var r = null, bestd = 1e9;
+      geom.rows.forEach(function (q) { var d = Math.abs(q.wk - i); if (d < bestd) { bestd = d; r = q; } });
+      if (!r) return;
+      var b = geom.base.filter(function (q) { return q.wk === r.wk; })[0];
+      var cx = geom.X(r.wk), cur = $('cur');
+      cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.style.display = '';
+      tip.innerHTML = '<b>Week of ' + shortDate(weeks[r.wk]) + '</b>' +
+        '<div><span>Actual</span><span>' + fmt(r.s) + '</span></div>' +
+        '<div><span>Forecast</span><span>' + fmt(r.f) + '</span></div>' +
+        '<div><span>Order</span><span>' + fmt(r.q) + '</span></div>' +
+        '<div><span>Last yr +10%</span><span>' + fmt(b.q) + '</span></div>' +
+        '<div><span>Outcome</span><span>' + (r.s > r.q ? 'short ' + fmt(r.s - r.q) : 'covered') + '</span></div>';
+      tip.style.display = 'block';
+      var tw = tip.offsetWidth, left = cx + 14; if (left + tw > geom.W - 4) left = cx - tw - 14;
+      tip.style.left = Math.max(4, left) + 'px'; tip.style.top = '10px';
+    }
+    function hide() { tip.style.display = 'none'; var c = $('cur'); if (c) c.style.display = 'none'; }
+    svg.addEventListener('pointermove', show); svg.addEventListener('pointerleave', hide);
+  }
+
+  var chainCache = {};
+  function chain(useBase) {
+    var key = useBase ? 'base' : [state.lvl, state.mode, state.custom].join('|');
+    if (chainCache[key]) return chainCache[key];
+    var all = [];
+    D.stores.forEach(function (rec) { all = all.concat(pack(rec, useBase)); });
+    return (chainCache[key] = kpi(all));
+  }
+
+  function render() {
+    var rec = byStore[state.store];
+    var rows = pack(rec, false), base = pack(rec, true);
+    var k = kpi(rows), kb = kpi(base);
+    var seg = SEG[rec.g];
+    $('storeTitle').textContent = 'Store ' + rec.s + ' · type ' + rec.t.toUpperCase() + ', assortment ' + rec.a.toUpperCase();
+    var tag = $('segTag'); tag.textContent = (rec.g >= 0 ? 'Segment ' + rec.g + ' · ' : '') + seg.name; tag.className = 'tag' + (rec.g === 3 ? ' warm' : '');
+    $('segInfo').textContent = seg.info;
+    $('k_sv').textContent = pct(k.sv, 0); $('b_sv').textContent = pct(kb.sv, 0);
+    $('k_ls').textContent = pct(k.ls, 2); $('b_ls').textContent = pct(kb.ls, 2);
+    $('k_ex').textContent = pct(k.ex, 1); $('b_ex').textContent = pct(kb.ex, 1);
+    drawChart(rows, base);
+
+    var m = marginFor(rec);
+    $('marginHint').textContent = state.lvl === 'custom'
+      ? 'Order = forecast × ' + (1 + m / 100).toFixed(3) + ' for every store.'
+      : 'Margin for this store: +' + m.toFixed(1) + '% on top of the forecast.';
+    var shortW = rows.filter(function (r) { return r.s > r.q; });
+    var story = 'The order covered sales in ' + (rows.length - shortW.length) + ' of ' + rows.length + ' weeks';
+    if (shortW.length) {
+      var worst = shortW.reduce(function (a, b) { return (b.s - b.q) > (a.s - a.q) ? b : a; });
+      story += '; the biggest miss was the week of ' + shortDate(weeks[worst.wk]) + ', short by ' + fmt(worst.s - worst.q) + '.';
+    } else story += '.';
+    story += ' Last year +10% covered ' + (base.length - base.filter(function (r) { return r.s > r.q; }).length) + ' of ' + base.length + '.';
+    $('story').textContent = story;
+
+    var c = chain(false), cb = chain(true);
+    $('c_sv').textContent = pct(c.sv, 1); $('cb_sv').textContent = pct(cb.sv, 1);
+    $('c_ls').textContent = pct(c.ls, 2); $('cb_ls').textContent = pct(cb.ls, 2);
+    $('c_ex').textContent = pct(c.ex, 1); $('cb_ex').textContent = pct(cb.ex, 1);
+    $('chainNote').textContent = fmt(c.n) + ' store-weeks. At the 90% target with one margin this reproduces the report: 93.4% service, 8.5% excess, 0.26% lost, against 76.5%, 8.3% and 1.47% for last year +10%.';
+
+    $('rows').innerHTML = rows.map(function (r) {
+      var out = r.s > r.q ? '<span class="short">Short by ' + fmt(r.s - r.q) + '</span>' : '<span class="ok">Covered, ' + fmt(r.q - r.s) + ' left over</span>';
+      return '<tr><td>' + shortDate(weeks[r.wk]) + '</td><td>' + r.pd + '</td><td>' + fmt(r.s) + '</td><td>' + fmt(r.f) + '</td><td>' + fmt(r.q) + '</td><td>' + out + '</td></tr>';
+    }).join('');
+    $('storeNo').value = state.store;
+  }
+
+  function setStore(n) {
+    n = Math.max(1, Math.min(1115, Math.round(+n) || 1));
+    state.store = n; render();
+  }
+  function pick(kind) {
+    var pool = D.stores.filter(function (r) { return kind === 'any' ? true : r.g === +kind; });
+    setStore(pool[Math.floor(Math.random() * pool.length)].s);
+  }
+
+  function wire() {
+    $('storeNo').addEventListener('change', function (e) { setStore(e.target.value); });
+    $('prev').addEventListener('click', function () { setStore(state.store - 1); });
+    $('next').addEventListener('click', function () { setStore(state.store + 1); });
+    document.querySelectorAll('[data-pick]').forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-pick')); }); });
+    document.querySelectorAll('input[name="lvl"]').forEach(function (r) {
+      r.addEventListener('change', function () { state.lvl = r.value; $('customBox').style.display = r.value === 'custom' ? 'block' : 'none'; render(); });
+    });
+    document.querySelectorAll('input[name="mode"]').forEach(function (r) {
+      r.addEventListener('change', function () { state.mode = r.value; render(); });
+    });
+    $('cm').addEventListener('input', function (e) { state.custom = +e.target.value; $('cmv').textContent = state.custom + '%'; render(); });
+    if (window.ResizeObserver) new ResizeObserver(function () { if (!$('app').hidden) render(); }).observe($('cw'));
+    bindTip();
+  }
+
+  function start(d) {
+    D = d; weeks = d.weeks; d.stores.forEach(function (r) { byStore[r.s] = r; });
+    wire(); $('loading').hidden = true; $('app').hidden = false; render();
+  }
+  if (window.STORE_DATA) { try { start(window.STORE_DATA); } catch (e) { console.error(e); $('loading').textContent = 'Something went wrong while drawing the page. Reload to try again.'; } }
+  else { $('loading').textContent = 'The store data did not load. Make sure data.js sits next to index.html, then reload.'; }
+})();
+</script>
+</body>
+</html>
